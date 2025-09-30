@@ -4,52 +4,56 @@ using System.Net.Sockets;
 using System.Threading.Tasks;
 using Google.Protobuf;
 using Esphome.Api;
+using Microsoft.Extensions.Logging;
 
 namespace EsphomeNetdaemonServer
 {
-    internal static class ClientRunner
+    public class ClientRunner
     {
-        public static async Task RunClient()
+        private readonly IFramingHelpers _framing;
+        private readonly Microsoft.Extensions.Logging.ILogger<ClientRunner> _logger;
+
+        public ClientRunner(IFramingHelpers framing, Microsoft.Extensions.Logging.ILogger<ClientRunner> logger)
         {
-            Console.WriteLine("Client: connecting to localhost:6053...");
+            _framing = framing;
+            _logger = logger;
+        }
+
+        public async Task RunClient()
+        {
+            _logger.LogInformation("Client: connecting to localhost:{port}...", AppConfig.Port);
             using var tcp = new TcpClient();
             await tcp.ConnectAsync(IPAddress.Loopback, AppConfig.Port);
             using var s = tcp.GetStream();
 
             // Send HelloRequest
             var hello = new HelloRequest { ClientInfo = "CSharp-TestClient", ApiVersionMajor = 1, ApiVersionMinor = 8 };
-            await FramingHelpers.WritePlaintext(s, hello, messageType: 1);
-            Console.WriteLine("Client: HelloRequest sent, waiting for HelloResponse...");
+            await _framing.WritePlaintext(s, hello, messageType: 1);
+            _logger.LogInformation("Client: HelloRequest sent, waiting for HelloResponse...");
 
-            var helloResp = await FramingHelpers.ReadPlaintext<HelloResponse>(s);
-            Console.WriteLine($"Client: Got HelloResponse name='{helloResp.Name}', server_info='{helloResp.ServerInfo}', api={helloResp.ApiVersionMajor}.{helloResp.ApiVersionMinor}");
+            var helloResp = await _framing.ReadPlaintext<HelloResponse>(s);
+            _logger.LogInformation("Client: Got HelloResponse name='{name}', server_info='{info}', api={major}.{minor}", helloResp.Name, helloResp.ServerInfo, helloResp.ApiVersionMajor, helloResp.ApiVersionMinor);
 
-            // Send AuthenticationRequest if server indicated password usage (we'll just send empty)
             var authReq = new AuthenticationRequest { Password = string.Empty };
-            await FramingHelpers.WritePlaintext(s, authReq, messageType: 3);
-            var authResp = await FramingHelpers.ReadPlaintext<AuthenticationResponse>(s);
-            Console.WriteLine($"Client: AuthenticationResponse invalid_password={authResp.InvalidPassword}");
+            await _framing.WritePlaintext(s, authReq, messageType: 3);
+            var authResp = await _framing.ReadPlaintext<AuthenticationResponse>(s);
+            _logger.LogInformation("Client: AuthenticationResponse invalid_password={invalid}", authResp.InvalidPassword);
 
-            // Request device info
-            await FramingHelpers.WritePlaintext(s, new DeviceInfoRequest(), messageType: 9);
-            var devInfo = await FramingHelpers.ReadPlaintext<DeviceInfoResponse>(s);
-            Console.WriteLine($"Client: DeviceInfo name='{devInfo.Name}', mac='{devInfo.MacAddress}'");
+            await _framing.WritePlaintext(s, new DeviceInfoRequest(), messageType: 9);
+            var devInfo = await _framing.ReadPlaintext<DeviceInfoResponse>(s);
+            _logger.LogInformation("Client: DeviceInfo name='{name}', mac='{mac}'", devInfo.Name, devInfo.MacAddress);
 
-            // Ask for list entities
-            await FramingHelpers.WritePlaintext(s, new ListEntitiesRequest(), messageType: 11);
-            // Read announced ListEntitiesSensorResponse
-            var listEnt = await FramingHelpers.ReadPlaintext<ListEntitiesSensorResponse>(s);
-            Console.WriteLine($"Client: Listed entity '{listEnt.ObjectId}' name='{listEnt.Name}' unit='{listEnt.UnitOfMeasurement}'");
-            var done = await FramingHelpers.ReadPlaintext<ListEntitiesDoneResponse>(s);
-            Console.WriteLine("Client: ListEntitiesDone received");
+            await _framing.WritePlaintext(s, new ListEntitiesRequest(), messageType: 11);
+            var listEnt = await _framing.ReadPlaintext<ListEntitiesSensorResponse>(s);
+            _logger.LogInformation("Client: Listed entity '{objectId}' name='{name}' unit='{unit}'", listEnt.ObjectId, listEnt.Name, listEnt.UnitOfMeasurement);
+            var done = await _framing.ReadPlaintext<ListEntitiesDoneResponse>(s);
+            _logger.LogInformation("Client: ListEntitiesDone received");
 
-            // Subscribe to states
-            await FramingHelpers.WritePlaintext(s, new SubscribeStatesRequest(), messageType: 20);
-            // Read one sensor state
-            var state = await FramingHelpers.ReadPlaintext<SensorStateResponse>(s);
-            Console.WriteLine($"Client: Sensor state key={state.Key} value={state.State}");
+            await _framing.WritePlaintext(s, new SubscribeStatesRequest(), messageType: 20);
+            var state = await _framing.ReadPlaintext<SensorStateResponse>(s);
+            _logger.LogInformation("Client: Sensor state key={key} value={value}", state.Key, state.State);
 
-            Console.WriteLine("Client: test finished");
+            _logger.LogInformation("Client: test finished");
         }
     }
 }

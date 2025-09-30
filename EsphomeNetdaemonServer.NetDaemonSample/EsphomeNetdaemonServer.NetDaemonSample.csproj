@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net9.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\EsphomeNetdaemonServer\EsphomeNetdaemonServer.csproj" />
+  <PackageReference Include="Microsoft.Extensions.Hosting" Version="9.0.4" />
+    <!-- Optional: include NetDaemon.AppModel so consumers can see the dependency (not required for the sample host to run) -->
+    <PackageReference Include="NetDaemon.AppModel" Version="25.18.1" />
+  </ItemGroup>
+
+</Project>
+

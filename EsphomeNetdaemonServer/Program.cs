@@ -2,6 +2,8 @@
 using System.Net;
 using System.Net.Sockets;
 using System.Threading.Tasks;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 
 namespace EsphomeNetdaemonServer
 {
@@ -9,22 +11,30 @@ namespace EsphomeNetdaemonServer
     {
         static async Task Main(string[] args)
         {
-            // optional client helper
+            // start host (client mode is handled after the host is built so DI can resolve ClientRunner)
+
+            using var host = Host.CreateDefaultBuilder(args)
+                .ConfigureServices((context, services) =>
+                {
+                    services.AddLogging();
+                    services.AddSingleton<IEsphomeServer, EsphomeServer>();
+                    services.AddSingleton<IFramingHelpers, FramingHelpers>();
+                    services.AddTransient<ConnectionHandler>();
+                    services.AddTransient<ClientRunner>();
+                    services.AddHostedService<HostedEsphomeService>();
+                })
+                .Build();
+
             if (args.Length > 0 && args[0].Equals("client", StringComparison.OrdinalIgnoreCase))
             {
-                await ClientRunner.RunClient();
+                // Resolve ClientRunner from DI and run it (useful for testing)
+                using var scope = host.Services.CreateScope();
+                var runner = scope.ServiceProvider.GetRequiredService<ClientRunner>();
+                await runner.RunClient();
                 return;
             }
 
-            var listener = new TcpListener(IPAddress.Any, AppConfig.Port);
-            listener.Start();
-            Console.WriteLine($"ESPHome server listening on {AppConfig.Port}… (run with 'client' arg to exercise)");
-
-            while (true)
-            {
-                var client = await listener.AcceptTcpClientAsync();
-                _ = Task.Run(() => new ConnectionHandler().HandleClient(client));
-            }
+            await host.RunAsync();
         }
     }
 }

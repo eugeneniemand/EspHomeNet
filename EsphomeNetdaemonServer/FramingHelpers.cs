@@ -5,21 +5,33 @@ using System.Linq;
 using System.Net.Sockets;
 using System.Threading.Tasks;
 using Google.Protobuf;
+using Microsoft.Extensions.Logging;
 
 namespace EsphomeNetdaemonServer
 {
-    internal static class FramingHelpers
-    {
-        // small internal helper record used to return raw plaintext frames
-        public record RawMsg(int MsgType, byte[] Payload);
+    public record RawMsg(int MsgType, byte[] Payload);
 
-        public static async Task<RawMsg> ReadRawPlaintext(NetworkStream s)
+    public interface IFramingHelpers
+    {
+        Task<RawMsg> ReadRawPlaintext(NetworkStream s);
+        Task<T> ReadPlaintext<T>(NetworkStream s) where T : IMessage<T>, new();
+        Task WritePlaintext(NetworkStream s, IMessage msg, int messageType);
+    }
+
+    public class FramingHelpers : IFramingHelpers
+    {
+        private readonly ILogger<FramingHelpers> _logger;
+
+        public FramingHelpers(ILogger<FramingHelpers> logger)
         {
-            // Read indicator
+            _logger = logger;
+        }
+
+        public async Task<RawMsg> ReadRawPlaintext(NetworkStream s)
+        {
             int ind = s.ReadByte();
             if (ind != 0x00) throw new IOException("Unexpected indicator");
 
-            // Read varint size (capture raw bytes)
             var sizeBytes = new List<byte>();
             int shift = 0, size = 0;
             while (true)
@@ -32,7 +44,6 @@ namespace EsphomeNetdaemonServer
                 shift += 7;
             }
 
-            // Read varint message type (capture raw bytes)
             var typeBytes = new List<byte>();
             shift = 0; int msgType = 0;
             while (true)
@@ -53,20 +64,18 @@ namespace EsphomeNetdaemonServer
                 string sizeHex = BitConverter.ToString(sizeBytes.ToArray());
                 string typeHex = BitConverter.ToString(typeBytes.ToArray());
                 string payloadHex = BitConverter.ToString(payload.Length > 0 ? payload.Take(Math.Min(32, payload.Length)).ToArray() : new byte[0]);
-                Console.WriteLine($"[{DateTime.Now:HH:mm:ss}] Received raw msgType={msgType} size={size} sizeBytes={sizeHex} typeBytes={typeHex} payloadPrefix={payloadHex}");
+                _logger.LogInformation("Received raw msgType={msgType} size={size} sizeBytes={sizeBytes} typeBytes={typeBytes} payloadPrefix={payload}", msgType, size, sizeHex, typeHex, payloadHex);
             }
             catch { }
 
             return new RawMsg(msgType, payload);
         }
 
-        public static async Task<T> ReadPlaintext<T>(NetworkStream s) where T : IMessage<T>, new()
+        public async Task<T> ReadPlaintext<T>(NetworkStream s) where T : IMessage<T>, new()
         {
-            // Read indicator (1 byte), expect 0x00
             int ind = s.ReadByte();
             if (ind != 0x00) throw new IOException("Unexpected indicator");
 
-            // Read varint payload size (capture raw bytes)
             var sizeBytes = new List<byte>();
             int shift = 0; int size = 0;
             while (true)
@@ -79,7 +88,6 @@ namespace EsphomeNetdaemonServer
                 shift += 7;
             }
 
-            // Read varint message type (capture raw bytes)
             var typeBytes = new List<byte>();
             shift = 0; int msgType = 0;
             while (true)
@@ -92,7 +100,6 @@ namespace EsphomeNetdaemonServer
                 shift += 7;
             }
 
-            // Read payload
             byte[] payload = new byte[size];
             await s.ReadExactlyAsync(payload);
 
@@ -103,18 +110,15 @@ namespace EsphomeNetdaemonServer
                 string sizeHex = BitConverter.ToString(sizeBytes.ToArray());
                 string typeHex = BitConverter.ToString(typeBytes.ToArray());
                 string payloadHex = BitConverter.ToString(payload.Length > 0 ? payload.Take(Math.Min(32, payload.Length)).ToArray() : new byte[0]);
-                Console.WriteLine($"[{DateTime.Now:HH:mm:ss}] Received {typeof(T).Name} (msgType={msgType}, size={size}) sizeBytes={sizeHex} typeBytes={typeHex} payloadPrefix={payloadHex}");
+                _logger.LogInformation("Received {typeName} (msgType={msgType}, size={size}) sizeBytes={sizeBytes} typeBytes={typeBytes} payloadPrefix={payload}", typeof(T).Name, msgType, size, sizeHex, typeHex, payloadHex);
             }
             catch { }
             return msg;
         }
 
-        public static async Task WritePlaintext(NetworkStream s, IMessage msg, int messageType)
+        public async Task WritePlaintext(NetworkStream s, IMessage msg, int messageType)
         {
-            // Encode payload
             byte[] payload = msg.ToByteArray();
-
-            // Frame: [0x00][varint(payload.Length)][varint(messageType)][payload]
             await s.WriteAsync(new byte[] { 0x00 });
             await WriteVarint(s, payload.Length);
             await WriteVarint(s, messageType);
@@ -122,13 +126,12 @@ namespace EsphomeNetdaemonServer
             await s.FlushAsync();
             try
             {
-                Console.WriteLine($"[{DateTime.Now:HH:mm:ss}] Sent {msg.Descriptor.Name} (type={messageType}, size={payload.Length})");
+                _logger.LogInformation("Sent {name} (type={type}, size={size})", msg.Descriptor.Name, messageType, payload.Length);
             }
             catch { }
         }
 
-        // Minimal varint (unsigned) helpers
-        public static int ReadVarint(NetworkStream s)
+        public int ReadVarint(NetworkStream s)
         {
             int shift = 0, result = 0;
             while (true)
@@ -142,7 +145,7 @@ namespace EsphomeNetdaemonServer
             return result;
         }
 
-        public static async Task WriteVarint(NetworkStream s, int value)
+        public async Task WriteVarint(NetworkStream s, int value)
         {
             uint v = (uint)value;
             while (v >= 0x80)
