@@ -1,5 +1,6 @@
 using System;
 using System.Reactive.Linq;
+using Esphome.Api;
 using EspHomeNet;
 using Microsoft.Extensions.Logging;
 using NetDaemon.AppModel;
@@ -27,24 +28,24 @@ public class NetDaemonSampleApp : IAsyncInitializable
             {
                 _logger.LogInformation("Button pressed");
                 RegisterEntities();
-                _server.UpdateEntityValue(100, 1f);
+                _server.UpdateEntityState(new SensorStateResponse { Key = 100, State = 1f });
             });
     }
 
     public Task InitializeAsync(CancellationToken cancellationToken)
     {
-        _logger.LogInformation("✅ MyFirstApp initialised!");
+        _logger.LogInformation("? MyFirstApp initialised!");
         return Task.CompletedTask;
     }
 
     private void RegisterEntities()
     {
-        var sensor = new SensorEntity
+        var sensor = new ListEntitiesSensorResponse
         {
             Key = 100,
             ObjectId = "netdaemon_button_counter",
             Name = "NetDaemon Button Counter",
-            UnitOfMeasurement = "",
+            UnitOfMeasurement = string.Empty,
             AccuracyDecimals = 0,
             Icon = "mdi:counter"
         };
@@ -60,4 +61,3 @@ public class NetDaemonSampleApp : IAsyncInitializable
         }
     }
 }
-

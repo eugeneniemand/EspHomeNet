@@ -47,7 +47,7 @@ dotnet build
    - Host: machine running the sample
    - Port: `6053`
    - The ESPHome integration will show a node named **ESPHomeNet** with no entities until the first button press.
-5. Press the `input_button.test_routine`. The NetDaemon app registers `sensor.netdaemon_button_counter`, triggers a forced disconnect, and Home Assistant immediately reconnects and discovers the new sensor. Subsequent presses call `UpdateEntityValue`.
+5. Press the `input_button.test_routine`. The NetDaemon app registers `sensor.netdaemon_button_counter`, triggers a forced disconnect, and Home Assistant immediately reconnects and discovers the new sensor. Subsequent presses call `_server.UpdateEntityState(new SensorStateResponse { Key = 100, State = 1f })` to emit a state update.
 
 Logs from the sample include NetDaemon connection status and ESPHome protocol messages so you can follow the handshake and reconnect flow.
 
@@ -70,8 +70,8 @@ await Host.CreateDefaultBuilder(args)
 
 Key APIs:
 
-- `IEsphomeServer.RegisterEntity(Entity entity)` – register sensors with unique numeric keys/object IDs.
-- `IEsphomeServer.UpdateEntityValue(int key, object value)` – push sensor state to subscribers.
+- `IEsphomeServer.RegisterEntity(IMessage listEntityResponse)` – register ESPHome entities by supplying their generated `ListEntities*Response` message.
+- `IEsphomeServer.UpdateEntityState(IMessage stateResponse)` – publish the matching generated `*StateResponse` to subscribed clients.
 - `IEsphomeServer.EntityRegistered` / `EntityUpdated` events – observe registry changes (the built-in server uses `EntityRegistered` to trigger client reconnects).
 
 ## Configuration
@@ -111,7 +111,7 @@ Guidance for getting friendly units and statistics in Home Assistant. These are 
 - Units
   - Use canonical symbols HA expects: e.g. °C, %, lx, W, kWh, ppm, µg/m³, m³, V, A, Hz.
   - Pair units with the correct device class in HA so it can validate/convert (temperature, energy, humidity, voltage, current, pressure, etc.).
-  - In this library, set `SensorEntity.UnitOfMeasurement` and `SensorEntity.AccuracyDecimals` to control display and rounding.
+  - In this library, populate the generated `ListEntitiesSensorResponse` (or other list response) fields that Home Assistant expects (for sensors: `unit_of_measurement`, `accuracy_decimals`, etc.).
   - Note: This library currently does not expose `device_class` or `state_class` fields yet; see “Statistics” below.
 
 Example (ESPHome YAML for reference):
@@ -294,3 +294,4 @@ If you saw a warning like “unit … not valid for device class (’temperature
 ## License
 
 No license file is included. Add one before publishing or sharing the project.
+

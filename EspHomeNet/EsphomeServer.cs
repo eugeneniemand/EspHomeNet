@@ -1,71 +1,90 @@
 using System;
 using System.Collections.Concurrent;
-using System.Net.Sockets;
 using System.Threading.Tasks;
 using Google.Protobuf;
-using Esphome.Api;
 
-namespace EspHomeNet
+namespace EspHomeNet;
+
+public interface IEsphomeServer : IDisposable
 {
-    public interface IEsphomeServer
+    EntityRegistry Registry { get; }
+    event EventHandler<EntityUpdatedEventArgs>? EntityUpdated;
+    event EventHandler<EntityRegisteredEventArgs>? EntityRegistered;
+
+    int SubscriberCount { get; }
+
+    bool RegisterEntity(IMessage listMessage);
+    bool UpdateEntityState(IMessage stateMessage);
+
+    void SubscribeConnection(Func<IMessage, int, Task> sender);
+    void UnsubscribeConnection(Func<IMessage, int, Task> sender);
+}
+
+public class EsphomeServer : IEsphomeServer
+{
+    public EntityRegistry Registry { get; } = new();
+
+    private readonly ConcurrentDictionary<Func<IMessage, int, Task>, byte> _sinks = new();
+
+    public int SubscriberCount => _sinks.Count;
+
+    public event EventHandler<EntityUpdatedEventArgs>? EntityUpdated;
+    public event EventHandler<EntityRegisteredEventArgs>? EntityRegistered;
+
+    public bool RegisterEntity(IMessage listMessage)
     {
-        EntityRegistry Registry { get; }
-        event EventHandler<EntityUpdatedEventArgs>? EntityUpdated;
-        event EventHandler<EntityRegisteredEventArgs>? EntityRegistered;
+        ArgumentNullException.ThrowIfNull(listMessage);
 
-        // Number of currently subscribed connections (useful to know if any client has subscribed for states)
-        int SubscriberCount { get; }
+        var definition = EntityCatalog.GetByListMessage(listMessage);
+        if (!Registry.Register(listMessage, definition, out var record) || record is null)
+        {
+            return false;
+        }
 
-        bool RegisterEntity(Entity e);
-        bool UpdateEntityValue(int key, object value);
-
-        // Internal: register a connection to receive outgoing frames
-        void SubscribeConnection(Func<IMessage, int, Task> sender);
-        void UnsubscribeConnection(Func<IMessage, int, Task> sender);
+        EntityRegistered?.Invoke(this, new EntityRegisteredEventArgs(record));
+        return true;
     }
 
-    public class EsphomeServer : IEsphomeServer, IDisposable
+    public bool UpdateEntityState(IMessage stateMessage)
     {
-        public EntityRegistry Registry { get; } = new();
+        ArgumentNullException.ThrowIfNull(stateMessage);
 
-        private readonly ConcurrentDictionary<Func<IMessage, int, Task>, byte> _sinks = new();
-
-        public int SubscriberCount => _sinks.Count;
-
-        public event EventHandler<EntityUpdatedEventArgs>? EntityUpdated;
-        public event EventHandler<EntityRegisteredEventArgs>? EntityRegistered;
-
-        public bool RegisterEntity(Entity e)
+        var definition = EntityCatalog.GetByStateMessage(stateMessage);
+        if (!Registry.UpdateState(stateMessage, definition, out var record) || record is null)
         {
-            var added = Registry.Register(e);
-            if (added)
-            {
-                EntityRegistered?.Invoke(this, new EntityRegisteredEventArgs(e));
-            }
-            return added;
+            return false;
         }
 
-        public bool UpdateEntityValue(int key, object value)
+        EntityUpdated?.Invoke(this, new EntityUpdatedEventArgs(record, stateMessage));
+
+        if (definition.StateMessageTypeId is null)
         {
-            var ok = Registry.UpdateValue(key, value);
-            if (ok && Registry.TryGetByKey(key, out var ent) && ent is not null)
-            {
-                EntityUpdated?.Invoke(this, new EntityUpdatedEventArgs(ent, value));
-                // Broadcast to all connected sinks
-                foreach (var sink in _sinks.Keys)
-                {
-                    _ = sink(new SensorStateResponse { Key = (uint)key, State = Convert.ToSingle(value) }, 25);
-                }
-            }
-            return ok;
+            return true;
         }
 
-        public void SubscribeConnection(Func<IMessage, int, Task> sender) => _sinks.TryAdd(sender, 0);
-        public void UnsubscribeConnection(Func<IMessage, int, Task> sender) => _sinks.TryRemove(sender, out _);
-
-        public void Dispose()
+        var messageType = (int)definition.StateMessageTypeId.Value;
+        foreach (var sink in _sinks.Keys)
         {
-            _sinks.Clear();
+            _ = sink(stateMessage, messageType);
         }
+
+        return true;
+    }
+
+    public void SubscribeConnection(Func<IMessage, int, Task> sender)
+    {
+        ArgumentNullException.ThrowIfNull(sender);
+        _sinks.TryAdd(sender, 0);
+    }
+
+    public void UnsubscribeConnection(Func<IMessage, int, Task> sender)
+    {
+        ArgumentNullException.ThrowIfNull(sender);
+        _sinks.TryRemove(sender, out _);
+    }
+
+    public void Dispose()
+    {
+        _sinks.Clear();
     }
 }

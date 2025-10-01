@@ -1,43 +1,79 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Globalization;
+using Google.Protobuf;
 
-namespace EspHomeNet
+namespace EspHomeNet;
+
+public class EntityRegistry
 {
-    public class EntityRegistry
+    private readonly ConcurrentDictionary<int, EntityRecord> _byKey = new();
+    private readonly ConcurrentDictionary<string, EntityRecord> _byObjectId = new(StringComparer.OrdinalIgnoreCase);
+
+    public IEnumerable<EntityRecord> GetAll() => _byKey.Values;
+
+    public bool Register(IMessage listMessage, EntityKindDefinition definition, out EntityRecord? record)
     {
-        private readonly ConcurrentDictionary<int, Entity> _byKey = new();
-        private readonly ConcurrentDictionary<string, Entity> _byObjectId = new(StringComparer.OrdinalIgnoreCase);
+        ArgumentNullException.ThrowIfNull(listMessage);
+        ArgumentNullException.ThrowIfNull(definition);
 
-        public IEnumerable<Entity> GetAll() => _byKey.Values;
+        record = null;
 
-        public bool TryGetByKey(int key, out Entity? entity) => _byKey.TryGetValue(key, out entity);
-        public bool TryGetByObjectId(string objectId, out Entity? entity) => _byObjectId.TryGetValue(objectId, out entity);
+        var key = definition.GetKeyFromList(listMessage);
+        var objectId = definition.GetObjectId(listMessage);
+        var objectIdToUse = string.IsNullOrWhiteSpace(objectId)
+            ? FormFallbackObjectId(definition.EntityType, key)
+            : objectId;
+        var name = definition.GetName(listMessage);
 
-        public bool Register(Entity entity)
+        var entity = new EntityRecord(definition, key, objectIdToUse!, name, listMessage);
+
+        if (!_byKey.TryAdd(key, entity))
         {
-            if (!_byKey.TryAdd(entity.Key, entity)) return false;
-            if (!_byObjectId.TryAdd(entity.ObjectId, entity))
-            {
-                _byKey.TryRemove(entity.Key, out _);
-                return false;
-            }
-            return true;
-        }
-
-        public bool UpdateValue(int key, object value)
-        {
-            if (_byKey.TryGetValue(key, out var ent))
-            {
-                if (ent is SensorEntity se)
-                {
-                    if (value is float f) se.LastValue = f;
-                    else if (value is double d) se.LastValue = (float)d;
-                    else if (value is int i) se.LastValue = i;
-                    return true;
-                }
-            }
             return false;
         }
+
+        if (!_byObjectId.TryAdd(objectIdToUse!, entity))
+        {
+            _byKey.TryRemove(key, out _);
+            return false;
+        }
+
+        record = entity;
+        return true;
+    }
+
+    public bool UpdateState(IMessage stateMessage, EntityKindDefinition definition, out EntityRecord? record)
+    {
+        ArgumentNullException.ThrowIfNull(stateMessage);
+        ArgumentNullException.ThrowIfNull(definition);
+
+        record = null;
+        if (definition.StateMessageType is null)
+        {
+            return false;
+        }
+
+        var key = definition.GetKeyFromState(stateMessage);
+        if (!_byKey.TryGetValue(key, out var existing))
+        {
+            return false;
+        }
+
+        existing.UpdateState(stateMessage);
+        record = existing;
+        return true;
+    }
+
+    public bool TryGetByKey(int key, out EntityRecord? entity) => _byKey.TryGetValue(key, out entity);
+
+    public bool TryGetByObjectId(string objectId, out EntityRecord? entity) => _byObjectId.TryGetValue(objectId, out entity);
+
+    private static string FormFallbackObjectId(string entityType, int key)
+    {
+        var slug = entityType.Replace(' ', '_');
+        slug = slug.Length > 0 ? slug : "entity";
+        return string.Create(CultureInfo.InvariantCulture, $"{slug.ToLowerInvariant()}_{key}");
     }
 }
