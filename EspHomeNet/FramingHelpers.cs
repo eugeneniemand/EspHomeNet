@@ -7,7 +7,7 @@ using System.Threading.Tasks;
 using Google.Protobuf;
 using Microsoft.Extensions.Logging;
 
-namespace EsphomeNetdaemonServer
+namespace EspHomeNet
 {
     public record RawMsg(int MsgType, byte[] Payload);
 

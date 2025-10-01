@@ -1,6 +1,6 @@
 using System;
 
-namespace EsphomeNetdaemonServer
+namespace EspHomeNet
 {
     internal static class AppConfig
     {

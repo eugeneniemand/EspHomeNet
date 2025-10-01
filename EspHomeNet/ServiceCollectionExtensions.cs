@@ -1,6 +1,6 @@
 using Microsoft.Extensions.DependencyInjection;
 
-namespace EsphomeNetdaemonServer
+namespace EspHomeNet
 {
     public static class ServiceCollectionExtensions
     {

@@ -6,7 +6,7 @@ using Google.Protobuf;
 using Esphome.Api;
 using Microsoft.Extensions.Logging;
 
-namespace EsphomeNetdaemonServer
+namespace EspHomeNet
 {
     public class ClientRunner
     {

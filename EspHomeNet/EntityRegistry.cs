@@ -2,7 +2,7 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 
-namespace EsphomeNetdaemonServer
+namespace EspHomeNet
 {
     public class EntityRegistry
     {

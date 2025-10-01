@@ -7,7 +7,7 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
-namespace EsphomeNetdaemonServer
+namespace EspHomeNet
 {
     public class HostedEsphomeService : IHostedService, IDisposable
     {

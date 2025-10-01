@@ -5,12 +5,13 @@ using System.Threading.Tasks;
 using Google.Protobuf;
 using Esphome.Api;
 
-namespace EsphomeNetdaemonServer
+namespace EspHomeNet
 {
     public interface IEsphomeServer
     {
         EntityRegistry Registry { get; }
         event EventHandler<EntityUpdatedEventArgs>? EntityUpdated;
+        event EventHandler<EntityRegisteredEventArgs>? EntityRegistered;
 
         // Number of currently subscribed connections (useful to know if any client has subscribed for states)
         int SubscriberCount { get; }
@@ -32,8 +33,17 @@ namespace EsphomeNetdaemonServer
         public int SubscriberCount => _sinks.Count;
 
         public event EventHandler<EntityUpdatedEventArgs>? EntityUpdated;
+        public event EventHandler<EntityRegisteredEventArgs>? EntityRegistered;
 
-        public bool RegisterEntity(Entity e) => Registry.Register(e);
+        public bool RegisterEntity(Entity e)
+        {
+            var added = Registry.Register(e);
+            if (added)
+            {
+                EntityRegistered?.Invoke(this, new EntityRegisteredEventArgs(e));
+            }
+            return added;
+        }
 
         public bool UpdateEntityValue(int key, object value)
         {

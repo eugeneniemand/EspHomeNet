@@ -1,6 +1,6 @@
 using System;
 
-namespace EsphomeNetdaemonServer
+namespace EspHomeNet
 {
     // Base entity model
     public abstract class Entity
@@ -13,8 +13,8 @@ namespace EsphomeNetdaemonServer
     public class SensorEntity : Entity
     {
         public string UnitOfMeasurement { get; init; } = string.Empty;
+        public string DeviceClass { get; init; } = string.Empty;
         public int AccuracyDecimals { get; init; }
-        // Nullable last value
         public float? LastValue { get; internal set; }
         public string Icon { get; init; } = string.Empty;
     }
@@ -28,6 +28,16 @@ namespace EsphomeNetdaemonServer
         {
             Entity = entity;
             Value = value;
+        }
+    }
+
+    public class EntityRegisteredEventArgs : EventArgs
+    {
+        public Entity Entity { get; }
+
+        public EntityRegisteredEventArgs(Entity entity)
+        {
+            Entity = entity;
         }
     }
 }

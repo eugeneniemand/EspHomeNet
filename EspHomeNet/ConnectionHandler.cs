@@ -2,12 +2,13 @@ using System;
 using System.IO;
 using System.Linq;
 using System.Net.Sockets;
+using System.Threading;
 using System.Threading.Tasks;
 using Google.Protobuf;
 using Esphome.Api;
 using Microsoft.Extensions.Logging;
 
-namespace EsphomeNetdaemonServer
+namespace EspHomeNet
 {
     public class ConnectionHandler
     {
@@ -25,6 +26,8 @@ namespace EsphomeNetdaemonServer
         public async Task HandleClient(TcpClient client)
         {
             using var stream = client.GetStream();
+            int disconnectInitiated = 0;
+            EventHandler<EntityRegisteredEventArgs>? entityRegisteredHandler = null;
             // single sender used to push frames to this connection when the server broadcasts
             Func<IMessage, int, Task> sender = async (msg, type) =>
             {
@@ -48,8 +51,8 @@ namespace EsphomeNetdaemonServer
                 {
                     ApiVersionMajor = helloReq.ApiVersionMajor,
                     ApiVersionMinor = helloReq.ApiVersionMinor,
-                    ServerInfo = "CSharp-ESPHome-Sim",
-                    Name = "netdaemon-node"
+                    ServerInfo = "ESPHomeNet",
+                    Name = "esphomenet"
                 }, messageType: 2);
 
                 var firstRaw = await _framing.ReadRawPlaintext(stream);
@@ -77,11 +80,11 @@ namespace EsphomeNetdaemonServer
                             var devInfoReq2 = DeviceInfoRequest.Parser.ParseFrom(raw.Payload);
                             await _framing.WritePlaintext(stream, new DeviceInfoResponse
                             {
-                                Name = "netdaemon-node",
-                                FriendlyName = "NetDaemon Node",
+                                Name = "esphomenet",
+                                FriendlyName = "ESPHomeNet",
                                 MacAddress = "DE:AD:BE:EF:00:01",
-                                EsphomeVersion = "CSharp-Prototype",
-                                Manufacturer = "You",
+                                EsphomeVersion = "v0.1",
+                                Manufacturer = "ESPHomeNet",
                                 Model = "VirtualDevice",
                                 ApiEncryptionSupported = false
                             }, messageType: 10);
@@ -170,6 +173,37 @@ namespace EsphomeNetdaemonServer
                     }
                 }
 
+                if (_server is not null)
+                {
+                    entityRegisteredHandler = (s, args) =>
+                    {
+                        if (Interlocked.Exchange(ref disconnectInitiated, 1) != 0) return;
+                        _logger.LogInformation("Entity {objectId} registered; forcing client reconnect", args.Entity.ObjectId);
+                        _ = Task.Run(async () =>
+                        {
+                            try
+                            {
+                                await _framing.WritePlaintext(stream, new DisconnectResponse(), messageType: 6);
+                            }
+                            catch (Exception ex)
+                            {
+                                _logger.LogDebug(ex, "Failed to send DisconnectResponse during forced reconnect");
+                            }
+                            finally
+                            {
+                                try
+                                {
+                                    client.Close();
+                                }
+                                catch
+                                {
+                                    // ignore
+                                }
+                            }
+                        });
+                    };
+                    _server.EntityRegistered += entityRegisteredHandler;
+                }
                 _server?.SubscribeConnection(sender);
 
                 while (client.Connected)
@@ -269,12 +303,54 @@ namespace EsphomeNetdaemonServer
                             break;
                     }
                 }
-                _server?.UnsubscribeConnection(sender);
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "Client handler exception");
+                if (IsExpectedDisconnect(ex, disconnectInitiated))
+                {
+                    _logger.LogDebug("Client connection closed: {message}", ex.Message);
+                }
+                else
+                {
+                    _logger.LogError(ex, "Client handler exception");
+                }
             }
+            finally
+            {
+                if (_server is not null && entityRegisteredHandler is not null)
+                {
+                    _server.EntityRegistered -= entityRegisteredHandler;
+                }
+                _server?.UnsubscribeConnection(sender);
+            }
+        }
+
+        private static bool IsExpectedDisconnect(Exception ex, int disconnectInitiated)
+        {
+            if (disconnectInitiated != 0 && ex is IOException)
+            {
+                return true;
+            }
+
+            if (ex is IOException ioEx && ioEx.InnerException is SocketException socketEx &&
+                (socketEx.SocketErrorCode == SocketError.ConnectionReset || socketEx.SocketErrorCode == SocketError.ConnectionAborted))
+            {
+                return true;
+            }
+
+            if (ex is SocketException socket &&
+                (socket.SocketErrorCode == SocketError.ConnectionReset || socket.SocketErrorCode == SocketError.ConnectionAborted))
+            {
+                return true;
+            }
+
+            if (ex is ObjectDisposedException)
+            {
+                return true;
+            }
+
+            return false;
         }
     }
 }
+
