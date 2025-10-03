@@ -14,6 +14,43 @@ A lightweight ESPHome API server written in .NET. It speaks the ESPHome plaintex
 - **DI-Friendly Host**: `HostedEsphomeService` listens for TCP clients, `ConnectionHandler` processes each connection, and the `AddEsphomeServer()` extension wires everything together.
 - **Sample NetDaemon App**: Demonstrates registering a sensor on-demand from a Home Assistant `input_button` press via NetDaemon.
 
+## Quickstart Guide
+
+Follow these steps to run the server, connect Home Assistant via the ESPHome integration, and see live sensor updates.
+
+### 1) Start the ESPHomeNet server
+
+From the repository root, build and run the NetDaemon sample (it hosts the example publisher and the ESPHome server):
+
+```bash
+# from the repo root
+dotnet restore
+dotnet build
+dotnet run --project EspHomeNet.NetDaemonSample
+```
+
+The server listens on port 6053 by default (see `EspHomeNet/AppConfig.cs`).
+
+### 2) Add ESPHome integration in Home Assistant
+
+- In Home Assistant go to Settings → Devices & Services → Add Integration → ESPHome.
+- Enter the IP address of the machine running the server and port `6053`.
+- The integration will show a node named **ESPHomeNet**. No entities appear until a publisher registers them.
+
+### 3) Start updating a sensor (sample flow)
+
+- Ensure Home Assistant has a helper button (e.g. `input_button.test_routine`). Create it under Settings → Devices & Services → Helpers → Create helper → Button.
+- Press the helper button. The NetDaemon sample registers a sensor (e.g. `sensor.netdaemon_button_counter`) and forces the ESPHome connection to reconnect so Home Assistant rediscovers entities.
+- After discovery, pressing the button again will trigger the sample to publish a `SensorStateResponse` which updates the sensor value in Home Assistant in real time.
+
+Troubleshooting tips:
+
+- If Home Assistant does not discover the node, verify the server process is running and reachable from the Home Assistant host (firewall, network).
+- Confirm port `6053` is used by the server and not blocked.
+- Check console logs from the sample app for handshake and register/disconnect events.
+
+---
+
 ## Repository Layout
 
 - `EspHomeNet/` – library (server, registry, framing helpers, protobuf definitions, DI extensions)
